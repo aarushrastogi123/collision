@@ -8,11 +8,14 @@
   "scripts": {
     "build": "tsc",
     "test": "npm run build && node --test test.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "release:pack": "npm run build && node scripts/release.mjs"
   },
   "files": [
     "dist",
-    "demo"
+    "demo",
+    "docs/commands.md",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=22"
@@ -30,5 +33,29 @@
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
-  "description": "Inspect a developer workspace, find occupied ports and review concurrent activity locally."
+  "description": "Find occupied ports, compare local services and spot conflicts across development workspaces.",
+  "author": "Aarush Rastogi (https://github.com/aarushrastogi123)",
+  "homepage": "https://github.com/aarushrastogi123/collision",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aarushrastogi123/collision.git"
+  },
+  "bugs": {
+    "url": "https://github.com/aarushrastogi123/collision/issues"
+  },
+  "keywords": [
+    "cli",
+    "developer-tools",
+    "ports",
+    "localhost",
+    "git-worktree",
+    "monorepo",
+    "environment-variables",
+    "mcp",
+    "devtools"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }

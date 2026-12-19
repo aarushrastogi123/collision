@@ -117,7 +117,7 @@ nav input{min-width:150px;flex:1;max-width:280px}article:first-child{border:0}ar
 }
 @media(max-width:460px){nav button[data-tab=environmentHints]{font-size:0}nav button[data-tab=environmentHints]:after{content:"Env";font-size:13px}}
 @media(max-width:360px){nav button{font-size:12px}article{font-size:11px;padding:0 3px}main div{padding:12px}header{grid-template-columns:1fr 1fr}}
-</style><header><b>Collision</b><small id="live" role="status">Connecting…</small><button id="pause">Pause</button><a id="save" download="collision.json">Export JSON</a></header>
+header b:before{display:none}</style><header><b><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="29" height="29" style="margin-right:9px" aria-hidden="true" role="img" aria-label="Collision"><rect width="29" height="29" style="margin-right:9px" aria-hidden="true" rx="29" fill="#09221f"/><path fill="#41ecc0" d="M10 44 44 10h30L40 44l10 10-15 15z"/><path fill="#ffba68" d="M118 84 84 118H54l34-34-10-10 15-15z"/><path fill="#f4fff9" d="m64 47 5 12 12 5-12 5-5 12-5-12-12-5 12-5z"/></svg>Collision</b><small id="live" role="status">Connecting…</small><button id="pause">Pause</button><a id="save" download="collision.json">Export JSON</a></header>
 <h1 id="title">Workspace</h1><section></section><nav><input type="search" placeholder="Filter rows" aria-label="Filter rows"></nav><main></main><footer>Local only · Host CPU and memory usage · Refreshes every five seconds</footer>
 <script>
 const el=s=>document.querySelector(s),node=(tag,t)=>{let n=document.createElement(tag);n.textContent=t;return n}
@@ -142,4 +142,3 @@ async function load(){
 el('input').oninput=draw;el('#pause').onclick=()=>{paused=!paused;el('#pause').textContent=paused?'Resume':'Pause';if(!paused)load()}
 load();setInterval(load,5000)
 </script></html>`;
-

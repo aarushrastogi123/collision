@@ -3,3 +3,5 @@ dist/
 .env*
 !demo/*/.env
 *.zip
+release/
+*.tgz
