@@ -1,0 +1,3 @@
+volumes:
+  data:
+    name: shop_data

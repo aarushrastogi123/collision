@@ -1,0 +1,1 @@
+[{"worker":"checkout","start":10,"end":80,"method":"PATCH","url":"http://localhost/users/42"},{"worker":"cleanup","start":50,"end":100,"method":"DELETE","url":"http://localhost/users/42"}]
