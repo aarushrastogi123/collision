@@ -53,7 +53,7 @@ Run collision agents in a third terminal. Overlapping declared scopes are flagge
     collision audit --html review.html
     collision ci --json
 
-CI returns 2 on warnings, 1 on command errors and 0 when no warning was raised. Skipped checks still need review. The included GitHub workflow builds and tests on Windows and Linux and uploads an HTML report. Set appropriate artifact access for your repository.
+Template keys are advisory by default. Pass --strict-env to treat unset template keys as warnings. CI returns 2 on warnings, 1 on command errors and 0 when no warning was raised. Skipped checks still need review. The included GitHub workflow builds and tests on Windows and Linux and uploads an HTML report. Set appropriate artifact access for your repository.
 
 Audit uses pattern matching for Next.js route handlers, Python decorators, potential timestamp ties and separate writes and cleanup. The Prisma check looks for table and column names in SQL migrations. It cannot prove the current database schema or model renamed and dropped columns reliably. It never applies migrations, executes test scripts, authenticates to databases or sends requests. For live comparisons opt into probe or monitor.
 
@@ -110,4 +110,5 @@ Run `collision verify records.json` on a JSON array. Each record needs a non-sen
 ```
 
 Exit 2 means a mismatch, a parallel batch without any overlapping pair, or overlap in a serial control. Operation timing does not establish simultaneous SQL execution. This command analyzes existing data offline. Supply precomputed checks for sensitive results or tolerance comparisons.
+
 

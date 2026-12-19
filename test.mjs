@@ -393,7 +393,8 @@ test("generic workspace, nested tasks and environment checks", () => {
   ])
     assert.ok(output.includes(command));
   assert.equal(JSON.parse(output).inventory.length, 4);
-  assert.throws(() => run("ci", fixture), { status: 2 });
+  assert.match(run("ci", fixture), /MISSING_FOR_COLLISION_TEST/);
+  assert.throws(() => run("ci", fixture, "--strict-env"), { status: 2 });
 });
 test("generic audit isolates rule findings from secrets", () => {
   const f = dir + "/appdemo";
@@ -500,4 +501,40 @@ test("MCP stdio discovery and tool call", { timeout: 20000 }, async () => {
   } finally {
     await client.close();
   }
+});
+test("Vite, Express and implicit Next ports are found without executing project code", () => {
+  const root = dir + "/ports-app";
+  for (const folder of ["frontend", "backend", "web"]) {
+    mkdirSync(root + "/" + folder, { recursive: true });
+    writeFileSync(root + "/" + folder + "/package.json", "{}");
+  }
+  writeFileSync(
+    root + "/frontend/vite.config.ts",
+    "throw Error(); export default {server: {port: 5231}, preview: {port: 4455}}",
+  );
+  writeFileSync(
+    root + "/backend/index.js",
+    "const PORT=process.env.PORT || 5052; app.listen(PORT, handler)",
+  );
+  writeFileSync(
+    root + "/web/package.json",
+    JSON.stringify({ scripts: { dev: "next dev" } }),
+  );
+  const scan = () =>
+    JSON.parse(run("scan", root, "--deep"))
+      .details.map((r) => r.resource)
+      .filter(Boolean)
+      .sort();
+  assert.deepEqual(scan(), ["TCP 3000", "TCP 5052", "TCP 5231"]);
+  writeFileSync(root + "/backend/.env", "PORT=5053");
+  assert.deepEqual(scan(), ["TCP 3000", "TCP 5053", "TCP 5231"]);
+});
+test("unexpected runtime on an inferred application port", async () => {
+  const { unexpectedListener } = await import("./dist/everyday.js");
+  assert.deepEqual(unexpectedListener("Express", ["postgres.exe"]), [
+    "postgres.exe",
+  ]);
+  assert.deepEqual(unexpectedListener("Next.js", ["node.exe"]), []);
+  assert.deepEqual(unexpectedListener("Python", ["python.exe", ""]), []);
+  assert.deepEqual(unexpectedListener("Go", ["custom.exe"]), []);
 });

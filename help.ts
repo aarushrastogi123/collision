@@ -13,7 +13,7 @@ export function usage(v: string) {
     "  doctor | status                Include visible TCP listeners",
     "  dashboard [--web]              Interactive terminal or local web view",
     "  audit [folder]                 Inspect project patterns and routes",
-    "  ci [folder]                    Return 2 when warnings are found",
+    "  ci [folder] [--strict-env]                    Return 2 when warnings are found",
     "  agents [--agent NAME --scope DIR]  List or watch declared scopes",
     "  witness [--duration 5m]        Record local file events",
     "  history [session]              Inspect past sessions",

@@ -46,9 +46,9 @@ import { serve } from "./web.js";
 const web = args.includes("--web");
 const json = args.includes("--json"),
   deep = args.includes("--deep");
-import { changes, environment, tasks, free } from "./everyday.js";
+import { changes, environment, tasks, free, serverPorts } from "./everyday.js";
 const [cmd = "today", ...paths] = args.filter(
-  (a) => !["--json", "--deep", "--web"].includes(a),
+  (a) => !["--json", "--deep", "--web", "--strict-env"].includes(a),
 );
 const storage = resolve(
   process.env.COLLISION_HOME ||
@@ -579,7 +579,9 @@ function scan(dirs: string[], demo = false) {
   inventory = [];
   details = [];
   liveRows = [];
+  const sources = new Map<string, string>();
   const inferred = new Set<string>();
+  const stacks = new Map<string, string>();
   const groups = new Map<string, Set<string>>(),
     rows: Row[] = [];
   visibility = "not checked";
@@ -659,6 +661,7 @@ function scan(dirs: string[], demo = false) {
       if (p > 0 && p <= 65535) {
         const name = "TCP " + p;
         inferred.add(name);
+        stacks.set(name, String(inventory[i].stack));
         add(name);
       }
     }
@@ -705,6 +708,10 @@ function scan(dirs: string[], demo = false) {
     for (const f of [".env", ".env.local"])
       if (existsSync(join(dir, f)))
         Object.assign(env, parse(readFileSync(join(dir, f))));
+    for (const [value, source] of serverPorts(dir, env)) {
+      portMatch(value);
+      sources.set("TCP " + Number(value), source);
+    }
     for (const [k, v] of Object.entries(env)) {
       if (/(^|_)PORT$/.test(k) && /^\d+$/.test(v) && +v > 0 && +v <= 65535)
         add("TCP " + Number(v));
@@ -752,6 +759,7 @@ function scan(dirs: string[], demo = false) {
     details.push({
       resource,
       projects: [...owners].join(", "),
+      ...(sources.has(resource) ? { source: sources.get(resource)! } : {}),
       ...(pids && describe(pids) ? { process: describe(pids) } : {}),
       state: pids
         ? "Listener PID " + [...pids].join(", ")
@@ -761,26 +769,42 @@ function scan(dirs: string[], demo = false) {
             : "PID check inconclusive"
           : "Configured",
     });
-    if (owners.size > 1 || (pids && !inferred.has(resource)))
+    const unexpected = unexpectedListener(
+      stacks.get(resource) || "",
+      pids ? [...pids].map((pid) => names.get(pid) || "") : [],
+    );
+    if (
+      owners.size > 1 ||
+      unexpected.length ||
+      (pids && !inferred.has(resource))
+    )
       rows.push({
         resource,
         projects: [...owners].join(", "),
-        status: pids
-          ? "Listening PID " + [...pids].join(", ")
-          : "Shared configuration",
-        action: resource.startsWith("TCP")
-          ? "Check bind address and owner"
-          : "Verify isolation before writes",
+        status: unexpected.length
+          ? "Unexpected listener " +
+            unexpected.join(", ") +
+            " · PID " +
+            [...pids!].join(", ")
+          : pids
+            ? "Listening PID " + [...pids].join(", ")
+            : "Shared configuration",
+        action: unexpected.length
+          ? "Check the bind address or choose a port with collision free " +
+            resource.slice(4)
+          : resource.startsWith("TCP")
+            ? "Check bind address and owner"
+            : "Verify isolation before writes",
       });
   }
   if (cmd === "today" || cmd === "audit" || cmd === "ci") {
     const gaps = dirs.flatMap((d, i) => {
       const env = environment(d);
       return env.missing.map((key) => ({
-        level: "warn",
+        level: args.includes("--strict-env") ? "warn" : "info",
         project: inventory[i].project,
         check: "Unset " + key,
-        action: "Check " + env.sample + " and runtime configuration",
+        action: "Template key in " + env.sample + "; may be optional",
       }));
     });
     if (cmd === "today") {
@@ -801,7 +825,8 @@ function scan(dirs: string[], demo = false) {
             details,
             commands,
             changes: git.files,
-            rows: [...rows, ...gaps],
+            environmentHints: gaps.filter((g) => g.level === "info"),
+            rows: [...rows, ...gaps.filter((g) => g.level === "warn")],
           }),
         );
       else {
@@ -811,7 +836,13 @@ function scan(dirs: string[], demo = false) {
         if (git.files.length)
           report("Changes · first 8", git.files.slice(0, 8));
         if (commands.length) report("Tasks · first 6", commands.slice(0, 6));
-        if (rows.length || gaps.length) report("Review", [...rows, ...gaps]);
+        if (rows.length) report("Review", rows);
+        if (gaps.length)
+          console.log(
+            "  " +
+              gaps.length +
+              " unset template keys · run collision env to review",
+          );
         console.log(
           "  collision   →   tasks   ·   changes   ·   env   ·   ports   ·   free   ·   dashboard --web   ·   --help",
         );
@@ -1059,3 +1090,5 @@ try {
   );
   process.exitCode = 1;
 }
+
+import { unexpectedListener } from "./everyday.js";

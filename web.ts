@@ -99,7 +99,7 @@ const page = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="v
 <script>
 const el=s=>document.querySelector(s),node=(tag,t)=>{let n=document.createElement(tag);n.textContent=t;return n}
 let data,tab='details',paused=false,busy=false,link
-const tabs={details:'Resources',listeners:'Ports',inventory:'Projects',changes:'Changes',commands:'Tasks',rows:'Review',agents:'Agents'}
+const tabs={details:'Resources',listeners:'Ports',inventory:'Projects',changes:'Changes',commands:'Tasks',environmentHints:'Environment',rows:'Review',agents:'Agents'}
 for(const [k,v] of Object.entries(tabs)){const b=node('button',v);b.dataset.tab=k;b.onclick=()=>{tab=k;el('input').value='';draw()};el('nav').insertBefore(b,el('input'))}
 function draw(){
  if(!data)return

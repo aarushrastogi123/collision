@@ -124,3 +124,55 @@ export async function free(start: number) {
   }
   throw Error();
 }
+export function serverPorts(dir: string, env: Record<string, string>) {
+  const results = new Map<string, string>();
+  for (const ext of ["js", "ts", "mjs", "cjs", "mts"]) {
+    const vite = read(dir, "vite.config." + ext);
+    const server = vite.match(/\bserver\s*:\s*\{([^{}]*)/)?.[1];
+    const port = server?.match(/\bport\s*:\s*(\d{1,5})\b/)?.[1];
+    if (port) results.set(port, "Vite server");
+    for (const entry of [
+      "index",
+      "server",
+      "app",
+      "main",
+      "src/index",
+      "src/server",
+      "src/main",
+    ]) {
+      const src = read(dir, entry + "." + ext).replace(/^\s*\/\/.*$/gm, "");
+      const vars = new Map<string, string>();
+      for (const m of src.matchAll(
+        /\b(?:const|let|var)\s+(\w+)\s*=\s*(?:process\.env\.(\w+)\s*(?:\|\||\?\?)\s*)?(\d{1,5})\s*(?:;|$)/gm,
+      )) {
+        vars.set(m[1], m[2] ? env[m[2]] || m[3] : m[3]);
+      }
+      for (const m of src.matchAll(
+        /\b(?:app|server|httpServer|fastify)\.listen\(\s*(\w+)\s*[,)]/g,
+      )) {
+        const candidate = vars.get(m[1]) || m[1];
+        if (/^\d{1,5}$/.test(candidate))
+          results.set(candidate, entry + "." + ext + " listen");
+      }
+    }
+  }
+  const pkg = read(dir, "package.json");
+  if (pkg && !env.PORT)
+    try {
+      const dev = JSON.parse(pkg).scripts?.dev;
+      if (
+        typeof dev === "string" &&
+        /^next dev(?:\s+--(?:turbo|turbopack|webpack))?\s*$/.test(dev)
+      )
+        results.set("3000", "Next.js default, may change");
+    } catch {}
+  return results;
+}
+export function unexpectedListener(stack: string, names: string[]) {
+  const expected = /Node\.js|Express|React|Next\.js/.test(stack)
+    ? /^(node|bun|deno)(\.exe)?$/i
+    : stack === "Python"
+      ? /^(python(w|[\d.]*)|uvicorn|gunicorn|hypercorn)(\.exe)?$/i
+      : null;
+  return expected ? names.filter((name) => name && !expected.test(name)) : [];
+}
