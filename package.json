@@ -1,6 +1,6 @@
 {
   "name": "collision-local",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "type": "module",
   "bin": {
     "collision": "dist/cli.js"
@@ -24,8 +24,10 @@
     "typescript": "^5.9.3"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "dotenv": "^18.0.10",
     "fflate": "^0.8.4",
-    "yaml": "^2.9.1"
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   }
 }

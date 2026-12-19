@@ -893,6 +893,11 @@ function analyze(files: string[]) {
 }
 try {
   switch (cmd) {
+    case "mcp":
+      await (
+        await import("./mcp.js")
+      ).connect(realpathSync(paths[0] || "."), version);
+      break;
     case "free": {
       const p = await free(Number(paths[0] ?? 3000));
       report("Available now", [
@@ -1046,7 +1051,7 @@ try {
       console.log(
         "Collision " +
           version +
-          " | today | ports [number] | free [start] | env | changes | tasks | agents [--agent name --scope folder] | audit | ci | scan [--deep] | doctor | status | dashboard | witness [--duration 5m] | history [session] | probe frontendURL backendURL [--preflight frontendOrigin] | monitor http://127.0.0.1:8000 [--port 8787] | verify records.json | test traces... | demo | --json | --html file",
+          " | mcp | today | ports [number] | free [start] | env | changes | tasks | agents [--agent name --scope folder] | audit | ci | scan [--deep] | doctor | status | dashboard | witness [--duration 5m] | history [session] | probe frontendURL backendURL [--preflight frontendOrigin] | monitor http://127.0.0.1:8000 [--port 8787] | verify records.json | test traces... | demo | --json | --html file",
       );
       if (cmd !== "help" && cmd !== "--help") process.exitCode = 1;
   }
