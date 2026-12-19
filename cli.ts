@@ -180,6 +180,7 @@ function render(title: string, rows: Row[]) {
     );
   }
 }
+import { excluded } from "./excludes.js";
 function discover(base: string[], maxDepth = 8) {
   const found = new Set(base);
   let visited = 0;
@@ -190,6 +191,7 @@ function discover(base: string[], maxDepth = 8) {
       return;
     }
     try {
+      const skip = excluded(dir);
       const files = readdirSync(dir, { withFileTypes: true });
       if (
         files.some(
@@ -208,6 +210,7 @@ function discover(base: string[], maxDepth = 8) {
           f.isDirectory() &&
           !f.isSymbolicLink() &&
           !ignored.test(f.name) &&
+          !skip.has(f.name) &&
           !f.name.startsWith(".")
         )
           walk(join(dir, f.name), depth + 1);
@@ -816,6 +819,7 @@ function scan(dirs: string[], demo = false) {
     rows.push(...gaps);
     const checks = audit(dirs, ignored);
     const findings = [...rows.map((r) => ({ level: "warn", ...r })), ...checks];
+    if (cmd === "ci") liveRows = [];
     render("Audit", findings);
     if (cmd === "ci" && findings.some((r) => r.level === "warn"))
       process.exitCode = 2;

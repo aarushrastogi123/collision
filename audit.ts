@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, lstatSync } from "node:fs";
 import { join, relative, basename } from "node:path";
+import { excluded } from "./excludes.js";
 export type Row = Record<string, string | number>;
 export function audit(dirs: string[], ignored: RegExp) {
   const rows: Row[] = [];
@@ -22,7 +23,9 @@ export function audit(dirs: string[], ignored: RegExp) {
     function walk(folder: string, depth: number) {
       if (depth > 8 || seen.has(folder) || count > 4000) return;
       seen.add(folder);
+      const skip = excluded(folder);
       for (const ent of readdirSync(folder, { withFileTypes: true })) {
+        if (skip.has(ent.name)) continue;
         const file = join(folder, ent.name);
         if (
           ent.name.startsWith(".") ||
