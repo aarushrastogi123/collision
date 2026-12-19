@@ -34,14 +34,20 @@ import { claims, register } from "./agents.js";
 const agent = option("--agent"),
   scope = option("--scope") || ".";
 const rounds = Number(option("--rounds") ?? 5);
+const webPort = args.includes("--port")
+  ? Number(args[args.indexOf("--port") + 1])
+  : 0;
 const duration = option("--duration"),
   html = option("--html"),
   port = option("--port") || "8787";
 const preflightOrigin = option("--preflight");
+import { serve } from "./web.js";
+const web = args.includes("--web");
 const json = args.includes("--json"),
   deep = args.includes("--deep");
-const [cmd = "help", ...paths] = args.filter(
-  (a) => !["--json", "--deep"].includes(a),
+import { changes, environment, tasks, free } from "./everyday.js";
+const [cmd = "today", ...paths] = args.filter(
+  (a) => !["--json", "--deep", "--web"].includes(a),
 );
 const storage = resolve(
   process.env.COLLISION_HOME ||
@@ -189,7 +195,7 @@ function discover(base: string[], maxDepth = 8) {
         files.some(
           (f) =>
             f.isFile() &&
-            /^(package\.json|requirements\.txt|pyproject\.toml|app\.py|Cargo\.toml|go\.mod|\.env(\.local)?|(docker-)?compose\.ya?ml)$/.test(
+            /^(Makefile|\.env\.(example|sample|template)|package\.json|requirements\.txt|pyproject\.toml|app\.py|Cargo\.toml|go\.mod|\.env(\.local)?|(docker-)?compose\.ya?ml)$/.test(
               f.name,
             ),
         )
@@ -601,6 +607,23 @@ function scan(dirs: string[], demo = false) {
       pid: [...pids].join(", "),
       ...(describe(pids) ? { process: describe(pids) } : {}),
     });
+  if (cmd === "ports" || cmd === "port") {
+    if (paths.some((s) => !/^\d+$/.test(s) || +s < 1 || +s > 65535))
+      throw Error();
+    const out = paths.length
+      ? paths.map(
+          (v) =>
+            liveRows.find((r) => r.port === "TCP " + Number(v)) || {
+              port: "TCP " + Number(v),
+              state: live.size
+                ? "No visible listener"
+                : "Inventory inconclusive",
+            },
+        )
+      : liveRows;
+    report("TCP / " + visibility, out);
+    return;
+  }
   if (!demo && !live.size)
     details.push({
       check: "TCP inventory",
@@ -746,7 +769,51 @@ function scan(dirs: string[], demo = false) {
           : "Verify isolation before writes",
       });
   }
-  if (cmd === "audit" || cmd === "ci") {
+  if (cmd === "today" || cmd === "audit" || cmd === "ci") {
+    const gaps = dirs.flatMap((d, i) => {
+      const env = environment(d);
+      return env.missing.map((key) => ({
+        level: "warn",
+        project: inventory[i].project,
+        check: "Unset " + key,
+        action: "Check " + env.sample + " and runtime configuration",
+      }));
+    });
+    if (cmd === "today") {
+      const git = changes(dirs[0]),
+        commands = dirs.flatMap(tasks);
+      const summary = {
+        branch: git.branch,
+        changed: git.files.length + " changes",
+        projects: inventory.length + " folders",
+        visibility,
+      };
+      if (json)
+        console.log(
+          JSON.stringify({
+            summary,
+            inventory,
+            details,
+            commands,
+            changes: git.files,
+            rows: [...rows, ...gaps],
+          }),
+        );
+      else {
+        report("Workspace", [summary]);
+        report("Projects", inventory);
+        if (details.length) report("Resources", details);
+        if (git.files.length)
+          report("Changes · first 8", git.files.slice(0, 8));
+        if (commands.length) report("Tasks · first 6", commands.slice(0, 6));
+        if (rows.length || gaps.length) report("Review", [...rows, ...gaps]);
+        console.log(
+          "  collision   →   tasks   ·   changes   ·   env   ·   ports   ·   free   ·   dashboard --web   ·   --help",
+        );
+      }
+      return;
+    }
+    rows.push(...gaps);
     const checks = audit(dirs, ignored);
     const findings = [...rows.map((r) => ({ level: "warn", ...r })), ...checks];
     render("Audit", findings);
@@ -822,6 +889,47 @@ function analyze(files: string[]) {
 }
 try {
   switch (cmd) {
+    case "free": {
+      const p = await free(Number(paths[0] ?? 3000));
+      report("Available now", [
+        { host: "127.0.0.1", port: p, note: "Released after check" },
+      ]);
+      break;
+    }
+    case "port":
+    case "ports":
+      scan([]);
+      break;
+    case "changes": {
+      const git = changes(paths[0] || ".");
+      report("Git / " + git.branch, git.files);
+      break;
+    }
+    case "tasks":
+    case "env": {
+      const dirs = discover(roots());
+      if (cmd === "tasks") report("Project commands", dirs.flatMap(tasks));
+      else
+        report(
+          "Environment keys",
+          dirs.map((dir) => {
+            const e = environment(dir);
+            return {
+              folder: basename(dir),
+              template: e.sample,
+              keys: e.checked,
+              missing:
+                e.missing.join(", ") ||
+                (e.checked ? "All set" : "No keys checked"),
+            };
+          }),
+        );
+      break;
+    }
+    case "today": {
+      scan(discover(roots()));
+      break;
+    }
     case "agents": {
       const root = paths[0] || ".";
       if (agent)
@@ -850,6 +958,14 @@ try {
     case "doctor":
     case "dashboard":
     case "status": {
+      if (web && cmd === "dashboard") {
+        serve(
+          realpathSync(paths[0] || "."),
+          storage,
+          args.includes("--port") ? Number(port) : webPort,
+        );
+        break;
+      }
       const base = roots();
       const update = () =>
         scan(
@@ -926,7 +1042,7 @@ try {
       console.log(
         "Collision " +
           version +
-          " | agents [--agent name --scope folder] | audit | ci | scan [--deep] | doctor | status | dashboard | witness [--duration 5m] | history [session] | probe frontendURL backendURL [--preflight frontendOrigin] | monitor http://127.0.0.1:8000 [--port 8787] | verify records.json | test traces... | demo | --json | --html file",
+          " | today | ports [number] | free [start] | env | changes | tasks | agents [--agent name --scope folder] | audit | ci | scan [--deep] | doctor | status | dashboard | witness [--duration 5m] | history [session] | probe frontendURL backendURL [--preflight frontendOrigin] | monitor http://127.0.0.1:8000 [--port 8787] | verify records.json | test traces... | demo | --json | --html file",
       );
       if (cmd !== "help" && cmd !== "--help") process.exitCode = 1;
   }

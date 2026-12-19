@@ -141,7 +141,7 @@ export function audit(dirs: string[], ignored: RegExp) {
               continue;
             }
             for (const col of model[2].matchAll(
-              /^\s*(\w+)\s+(?:String|Int|Float|Json|Boolean|DateTime|Decimal|BigInt|Bytes)\??\s*(.*)$/gm,
+              /^\s*(\w+)\s+(?:String|Int|Float|Json|Boolean|DateTime|Decimal|BigInt|Bytes)\??[ \t]*(.*)$/gm,
             )) {
               const name = col[2].match(/@map\("([^"]+)"\)/)?.[1] || col[1];
               if (!statements.includes('"' + name + '"'))
