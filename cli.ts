@@ -30,6 +30,9 @@ function option(flag: string) {
   }
   return args.splice(i, 2)[1];
 }
+import { claims, register } from "./agents.js";
+const agent = option("--agent"),
+  scope = option("--scope") || ".";
 const rounds = Number(option("--rounds") ?? 5);
 const duration = option("--duration"),
   html = option("--html"),
@@ -819,6 +822,15 @@ function analyze(files: string[]) {
 }
 try {
   switch (cmd) {
+    case "agents": {
+      const root = paths[0] || ".";
+      if (agent)
+        register(root, storage, agent, scope, ignored, (row) =>
+          report("Agent watch", [row]),
+        );
+      else report("Declared scopes", claims(root, storage));
+      break;
+    }
     case "probe":
       await probe(paths, preflightOrigin, report, rounds);
       break;
@@ -914,7 +926,7 @@ try {
       console.log(
         "Collision " +
           version +
-          " | audit | ci | scan [--deep] | doctor | status | dashboard | witness [--duration 5m] | history [session] | probe frontendURL backendURL [--preflight frontendOrigin] | monitor http://127.0.0.1:8000 [--port 8787] | verify records.json | test traces... | demo | --json | --html file",
+          " | agents [--agent name --scope folder] | audit | ci | scan [--deep] | doctor | status | dashboard | witness [--duration 5m] | history [session] | probe frontendURL backendURL [--preflight frontendOrigin] | monitor http://127.0.0.1:8000 [--port 8787] | verify records.json | test traces... | demo | --json | --html file",
       );
       if (cmd !== "help" && cmd !== "--help") process.exitCode = 1;
   }
