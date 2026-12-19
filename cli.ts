@@ -12,6 +12,14 @@ import { readdirSync, mkdirSync, writeFileSync, appendFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { createServer, request } from "node:http";
 import { emitKeypressEvents } from "node:readline";
+import { audit } from "./audit.js";
+import { probe, verifyRuns } from "./checks.js";
+const version = JSON.parse(
+  readFileSync(
+    fileURLToPath(new URL("../package.json", import.meta.url)),
+    "utf8",
+  ),
+).version;
 const args = process.argv.slice(2);
 function option(flag: string) {
   const i = args.indexOf(flag);
@@ -22,6 +30,7 @@ function option(flag: string) {
   }
   return args.splice(i, 2)[1];
 }
+const rounds = Number(option("--rounds") ?? 5);
 const duration = option("--duration"),
   html = option("--html"),
   port = option("--port") || "8787";
@@ -377,212 +386,6 @@ function history() {
     }),
   );
 }
-import { performance } from "node:perf_hooks";
-async function probe() {
-  if (paths.length !== 2) throw Error();
-  const targets = paths.map((raw) => {
-    const u = new URL(raw);
-    if (
-      u.protocol !== "http:" ||
-      !["localhost", "127.0.0.1", "[::1]"].includes(u.hostname) ||
-      u.username ||
-      u.password ||
-      u.hash ||
-      u.search
-    )
-      throw Error();
-    return u;
-  });
-  const preflight = preflightOrigin ? new URL(preflightOrigin) : null;
-  if (
-    preflight &&
-    (preflight.origin !== targets[0].origin ||
-      preflight.href !== preflight.origin + "/")
-  )
-    throw Error();
-  const median = (a: number[]) =>
-    [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
-  async function hit(i: number) {
-    const options = i === 1 && preflight;
-    const start = performance.now();
-    try {
-      const r = await fetch(targets[i], {
-        method: options ? "OPTIONS" : "GET",
-        redirect: "manual",
-        signal: AbortSignal.timeout(4000),
-        headers: options
-          ? {
-              Origin: options.origin,
-              "Access-Control-Request-Method": "POST",
-              "Access-Control-Request-Headers": "authorization,content-type",
-            }
-          : {},
-      });
-      const allows = (field: string, value: string) =>
-        (r.headers.get("access-control-allow-" + field) || "")
-          .toLowerCase()
-          .split(",")
-          .map((v) => v.trim())
-          .includes(value);
-      const origin = r.headers.get("access-control-allow-origin");
-      const ok =
-        r.ok &&
-        (!options ||
-          ((origin === options.origin || origin === "*") &&
-            allows("methods", "post") &&
-            allows("headers", "authorization") &&
-            allows("headers", "content-type")));
-      const reader = r.body?.getReader();
-      let size = 0;
-      if (reader)
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          size += value.length;
-          if (size > 2097152) {
-            await reader.cancel();
-            throw Error();
-          }
-        }
-      return { start, end: performance.now(), status: r.status, ok };
-    } catch {
-      return { start, end: performance.now(), status: 0, ok: false };
-    }
-  }
-  type Sample = Awaited<ReturnType<typeof hit>>;
-  const solo: Sample[][] = [[], []],
-    paired: Sample[][] = [[], []];
-  const rows: Row[] = [];
-  let overlap = 0;
-  for (let j = 0; j < 5; j++) {
-    for (const i of [j % 2, 1 - (j % 2)]) solo[i].push(await hit(i));
-    const [a, b] = await Promise.all([hit(0), hit(1)]);
-    paired[0].push(a);
-    paired[1].push(b);
-    if (
-      a.status &&
-      b.status &&
-      Math.min(a.end, b.end) > Math.max(a.start, b.start)
-    )
-      overlap++;
-  }
-  for (const i of [0, 1]) {
-    const baseline = solo[i],
-      parallel = paired[i];
-    const latency = (a: Sample[]) =>
-      median(a.map((s) => s.end - s.start)).toFixed(1) + " ms";
-    const failures = (a: Sample[]) => a.filter((s) => !s.ok).length;
-    const delta = parallel.filter(
-      (s) => !baseline.some((b) => b.status === s.status),
-    ).length;
-    rows.push({
-      endpoint:
-        (i ? "Backend " : "Frontend ") +
-        (i && preflight ? "OPTIONS" : "GET") +
-        " :" +
-        (targets[i].port || 80),
-      soloMedian: latency(baseline),
-      pairedMedian: latency(parallel),
-      soloFailures: failures(baseline),
-      pairedFailures: failures(parallel),
-      statuses: [
-        ...new Set([...baseline, ...parallel].map((s) => s.status || "error")),
-      ].join(","),
-      result: failures(baseline)
-        ? "Baseline failed"
-        : failures(parallel) || delta
-          ? "Review paired responses"
-          : overlap !== 5
-            ? "Coverage incomplete"
-            : "Checks passed",
-    });
-  }
-  const title =
-    "Client overlap " +
-    overlap +
-    "/5 · solo median | paired median | solo failures | paired failures | HTTP";
-  report(title, rows);
-  if (rows.some((r) => r.result !== "Checks passed")) process.exitCode = 2;
-}
-
-import { isDeepStrictEqual } from "node:util";
-function verifyRuns(files: string[]) {
-  type Entry = {
-    group: string;
-    batch: number;
-    worker: number;
-    start: number;
-    end: number;
-    expected: unknown;
-    actual: unknown;
-    mode?: string;
-  };
-  const groups = new Map<string, Map<number, Entry[]>>();
-  for (const file of files) {
-    const entries = JSON.parse(readFileSync(file, "utf8"));
-    if (!Array.isArray(entries) || !entries.length) throw Error();
-    for (const e of entries) {
-      if (
-        !e ||
-        typeof e.group !== "string" ||
-        !e.group.trim() ||
-        !Number.isSafeInteger(e.batch) ||
-        !Number.isSafeInteger(e.worker) ||
-        !Number.isFinite(e.start) ||
-        !Number.isFinite(e.end) ||
-        e.end <= e.start ||
-        !Object.hasOwn(e, "expected") ||
-        !Object.hasOwn(e, "actual") ||
-        !["serial", "parallel", undefined].includes(e.mode)
-      )
-        throw Error();
-      const batches = groups.get(e.group) ?? new Map<number, Entry[]>();
-      const batch = batches.get(e.batch) ?? [];
-      if (batch.some((r) => r.worker === e.worker)) throw Error();
-      batch.push(e);
-      batches.set(e.batch, batch);
-      groups.set(e.group, batches);
-    }
-  }
-  if (!groups.size) throw Error();
-  const rows: Row[] = [];
-  for (const [group, batches] of groups) {
-    let samples = 0,
-      mismatches = 0,
-      overlaps = 0;
-    const mode = batches.values().next().value![0].mode ?? "parallel";
-    for (const batch of batches.values()) {
-      let end = -Infinity,
-        overlap = false;
-      for (const item of batch.sort((a, b) => a.start - b.start)) {
-        if ((item.mode ?? "parallel") !== mode) throw Error();
-        if (item.start < end) overlap = true;
-        end = Math.max(end, item.end);
-        samples++;
-        if (!isDeepStrictEqual(item.expected, item.actual)) mismatches++;
-      }
-      if (overlap) overlaps++;
-    }
-    const coverage =
-      mode === "serial" ? overlaps === 0 : overlaps === batches.size;
-    const result = mismatches
-      ? "Mismatch"
-      : !coverage
-        ? "Timing inconclusive"
-        : "Passed";
-    if (!coverage || mismatches) process.exitCode = 2;
-    rows.push({
-      group,
-      mode,
-      samples: samples + " samples",
-      overlap: overlaps + "/" + batches.size + " batches overlapped",
-      mismatches: mismatches + " mismatches",
-      result,
-    });
-  }
-  report("Recorded outcomes", rows);
-}
-
 function monitor() {
   const url = new URL(paths[0]);
   if (
@@ -940,6 +743,14 @@ function scan(dirs: string[], demo = false) {
           : "Verify isolation before writes",
       });
   }
+  if (cmd === "audit" || cmd === "ci") {
+    const checks = audit(dirs, ignored);
+    const findings = [...rows.map((r) => ({ level: "warn", ...r })), ...checks];
+    render("Audit", findings);
+    if (cmd === "ci" && findings.some((r) => r.level === "warn"))
+      process.exitCode = 2;
+    return;
+  }
   render("Findings · " + dirs.length + " folders", rows);
 }
 type Request = {
@@ -1009,7 +820,7 @@ function analyze(files: string[]) {
 try {
   switch (cmd) {
     case "probe":
-      await probe();
+      await probe(paths, preflightOrigin, report, rounds);
       break;
     case "demo": {
       const base = fileURLToPath(new URL("../demo/", import.meta.url));
@@ -1021,6 +832,8 @@ try {
       break;
     }
 
+    case "audit":
+    case "ci":
     case "scan":
     case "doctor":
     case "dashboard":
@@ -1080,7 +893,7 @@ try {
       break;
     }
     case "verify":
-      verifyRuns(paths);
+      verifyRuns(paths, report);
       break;
     case "test":
       analyze(paths);
@@ -1095,11 +908,13 @@ try {
       monitor();
       break;
     case "--version":
-      console.log("0.2.5");
+      console.log(version);
       break;
     default:
       console.log(
-        "Collision 0.2.5 | scan [--deep] | doctor | status | dashboard | witness [--duration 5m] | history [session] | probe frontendURL backendURL [--preflight frontendOrigin] | monitor http://127.0.0.1:8000 [--port 8787] | verify records.json | test traces... | demo | --json | --html file",
+        "Collision " +
+          version +
+          " | audit | ci | scan [--deep] | doctor | status | dashboard | witness [--duration 5m] | history [session] | probe frontendURL backendURL [--preflight frontendOrigin] | monitor http://127.0.0.1:8000 [--port 8787] | verify records.json | test traces... | demo | --json | --html file",
       );
       if (cmd !== "help" && cmd !== "--help") process.exitCode = 1;
   }
