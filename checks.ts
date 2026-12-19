@@ -114,18 +114,19 @@ export async function probe(
     const delta = parallel.filter(
       (s) => !baseline.some((b) => b.status === s.status),
     ).length;
+    const body =
+      new Set(baseline.map((s) => s.digest)).size > 1
+        ? "variable baseline"
+        : parallel.some((s) => s.digest !== baseline[0].digest)
+          ? "changed"
+          : "stable";
     rows.push({
       endpoint:
         (i ? "Backend " : "Frontend ") +
         (i && preflight ? "OPTIONS" : "GET") +
         " :" +
         (targets[i].port || 80),
-      body:
-        new Set(baseline.map((s) => s.digest)).size > 1
-          ? "variable baseline"
-          : parallel.some((s) => s.digest !== baseline[0].digest)
-            ? "changed"
-            : "stable",
+      body,
       soloMedian: latency(baseline),
       pairedMedian: latency(parallel),
       soloFailures: failures(baseline),
@@ -135,7 +136,7 @@ export async function probe(
       ].join(","),
       result: failures(baseline)
         ? "Baseline failed"
-        : failures(parallel) || delta
+        : failures(parallel) || delta || body === "changed"
           ? "Review paired responses"
           : overlap !== rounds
             ? "Coverage incomplete"
@@ -147,7 +148,7 @@ export async function probe(
     overlap +
     "/" +
     rounds +
-    " · solo median | paired median | solo failures | paired failures | HTTP";
+    " · body | solo median | paired median | solo failures | paired failures | HTTP";
   report(title, rows);
   if (rows.some((r) => r.result !== "Checks passed")) process.exitCode = 2;
 }

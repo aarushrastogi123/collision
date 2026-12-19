@@ -14,6 +14,7 @@ import { createServer, request } from "node:http";
 import { emitKeypressEvents } from "node:readline";
 import { audit } from "./audit.js";
 import { probe, verifyRuns } from "./checks.js";
+import { usage } from "./help.js";
 const version = JSON.parse(
   readFileSync(
     fileURLToPath(new URL("../package.json", import.meta.url)),
@@ -795,6 +796,7 @@ function scan(dirs: string[], demo = false) {
         console.log(
           JSON.stringify({
             summary,
+            listeners: liveRows,
             inventory,
             details,
             commands,
@@ -968,11 +970,7 @@ try {
     case "dashboard":
     case "status": {
       if (web && cmd === "dashboard") {
-        serve(
-          realpathSync(paths[0] || "."),
-          storage,
-          args.includes("--port") ? Number(port) : webPort,
-        );
+        serve(realpathSync(paths[0] || "."), storage, webPort);
         break;
       }
       const base = roots();
@@ -1048,11 +1046,7 @@ try {
       console.log(version);
       break;
     default:
-      console.log(
-        "Collision " +
-          version +
-          " | mcp | today | ports [number] | free [start] | env | changes | tasks | agents [--agent name --scope folder] | audit | ci | scan [--deep] | doctor | status | dashboard | witness [--duration 5m] | history [session] | probe frontendURL backendURL [--preflight frontendOrigin] | monitor http://127.0.0.1:8000 [--port 8787] | verify records.json | test traces... | demo | --json | --html file",
-      );
+      console.log(usage(version));
       if (cmd !== "help" && cmd !== "--help") process.exitCode = 1;
   }
 } catch (e) {

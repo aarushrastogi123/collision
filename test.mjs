@@ -361,3 +361,143 @@ test("verify checks output isolation and requires measured overlap", () => {
   assert.equal(bad[0], 2);
   assert.match(bad[1], /Mismatch/);
 });
+const fixture = dir + "/workspace";
+test("generic workspace, nested tasks and environment checks", () => {
+  for (const name of ["api", "tools", "native", "ignored"])
+    mkdirSync(fixture + "/" + name, { recursive: true });
+  writeFileSync(
+    fixture + "/package.json",
+    JSON.stringify({
+      packageManager: "pnpm@9",
+      scripts: { dev: "echo private-marker" },
+    }),
+  );
+  writeFileSync(fixture + "/tools/go.mod", "module tools");
+  writeFileSync(fixture + "/native/Cargo.toml", "[package]");
+  writeFileSync(fixture + "/api/requirements.txt", "pytest");
+  writeFileSync(
+    fixture + "/api/.env.example",
+    "TEST_DEMO_KEY=private-marker\nMISSING_FOR_COLLISION_TEST=",
+  );
+  writeFileSync(fixture + "/api/.env", "TEST_DEMO_KEY=private-value");
+  writeFileSync(fixture + "/ignored/.env.example", "IGNORED_SECRET=");
+  writeFileSync(fixture + "/.collisionignore", "ignored");
+  const output = run("today", fixture);
+  assert.doesNotMatch(output, /private-marker|private-value|IGNORED_SECRET/);
+  assert.match(output, /MISSING_FOR_COLLISION_TEST/);
+  for (const command of [
+    "go test",
+    "cargo build",
+    "pnpm run dev",
+    "python -m pytest",
+  ])
+    assert.ok(output.includes(command));
+  assert.equal(JSON.parse(output).inventory.length, 4);
+  assert.throws(() => run("ci", fixture), { status: 2 });
+});
+test("generic audit isolates rule findings from secrets", () => {
+  const f = dir + "/appdemo";
+  mkdirSync(f + "/migrations/initial", { recursive: true });
+  writeFileSync(
+    f + "/route.ts",
+    'export async function POST(){ db.create({}); db.findMany({orderBy: {createdAt:"desc"}});db.deleteMany({}) }',
+  );
+  writeFileSync(
+    f + "/schema.prisma",
+    "model Event {\n id String @id\n content Json?\n}",
+  );
+  writeFileSync(
+    f + "/migrations/initial/migration.sql",
+    'CREATE TABLE "Event" ("id" TEXT);',
+  );
+  const out = run("audit", f);
+  assert.match(out, /Timestamp-only/);
+  assert.match(out, /Event.content/);
+  assert.doesNotMatch(out, /Event.id/);
+});
+test("port owner and alternative port", async () => {
+  const s = createServer().listen(0, "127.0.0.1");
+  await once(s, "listening");
+  try {
+    const port = s.address().port;
+    assert.ok(
+      JSON.parse(run("ports", String(port))).rows[0].pid.includes(
+        String(process.pid),
+      ),
+    );
+    assert.ok(JSON.parse(run("free", String(port))).rows[0].port > port);
+  } finally {
+    s.close();
+  }
+});
+test("agent watchers flag overlapping scopes", { timeout: 15000 }, async () => {
+  const children = [];
+  try {
+    for (const scope of [".", "api"]) {
+      const p = spawn(process.execPath, [
+        "dist/cli.js",
+        "agents",
+        fixture,
+        "--agent",
+        "test" + children.length,
+        "--scope",
+        scope,
+        "--json",
+      ]);
+      children.push(p);
+      await once(p.stdout, "data");
+    }
+    const data = JSON.parse(run("agents", fixture)).rows;
+    assert.equal(data.length, 2);
+    assert.ok(data.every((r) => r.state === "Overlapping scope"));
+  } finally {
+    children.forEach((p) => p.kill());
+  }
+});
+test(
+  "loopback dashboard protects snapshot and redacts values",
+  { timeout: 18000 },
+  async () => {
+    const p = spawn(process.execPath, [
+      "dist/cli.js",
+      "dashboard",
+      "--web",
+      fixture,
+    ]);
+    try {
+      const url = String((await once(p.stdout, "data"))[0]).trim();
+      assert.equal((await fetch(new URL("/", url))).status, 404);
+      const html = await (await fetch(url)).text();
+      assert.match(html, /Export JSON/);
+      new Function(html.split("<script>")[1].split("</script>")[0]);
+      const state = await (await fetch(url + "state")).json();
+      assert.equal(state.inventory.length, 4);
+      assert.doesNotMatch(JSON.stringify(state), /private-value/);
+    } finally {
+      p.kill();
+    }
+  },
+);
+test("MCP stdio discovery and tool call", { timeout: 20000 }, async () => {
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { StdioClientTransport } =
+    await import("@modelcontextprotocol/sdk/client/stdio.js");
+  const client = new Client({ name: "smoke", version: "1" });
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: ["dist/cli.js", "mcp", fixture],
+        env: { ...process.env },
+      }),
+    );
+    assert.equal((await client.listTools()).tools.length, 5);
+    const result = await client.callTool({
+      name: "collision_tasks",
+      arguments: {},
+    });
+    assert.match(result.content[0].text, /cargo build/);
+  } finally {
+    await client.close();
+  }
+});
