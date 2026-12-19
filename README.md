@@ -10,7 +10,7 @@ Install Node.js 22 or newer. From the extracted source folder run
     npm run build
     npm install -g .
 
-Or install the supplied .tgz directly with npm install -g followed by its path. This release candidate is local. The unrelated npm package named collision is not this tool.
+Or install the supplied .tgz directly with npm install -g followed by its path. This release is packaged locally. The unrelated npm package named collision is not this tool.
 
 From a project folder try
 
@@ -31,7 +31,7 @@ The last command prints a private loopback URL. Open it in a browser on this com
 | What can I run here? | collision tasks | Package scripts, Make targets and suggestions for Cargo, Go, pytest and Compose. Nothing runs automatically. |
 | What changed? | collision changes | Git status including untracked entries. No source diffs. |
 | What setup is missing? | collision env | Compare .env.example, .env.sample and .env.template keys with .env, .env.local and the current shell. Templates can include optional settings. |
-| Who holds a port? | collision ports 3000 8080 | Visible TCP listeners and PIDs. Windows adds executable names when available. Omit numbers for all ports. |
+| Who holds a port? | collision ports 3000 8080 | Visible TCP listeners and PIDs. Windows and Linux add executable names when available. Omit numbers for all ports. |
 | Which port can I try? | collision free 3000 | Temporarily binds IPv4 loopback from the starting port. Another program can claim it after release. |
 | Are services sharing resources? | collision scan --deep | Static configuration hints. Sharing may be intentional. |
 | What deserves review? | collision audit | Local inspection of resource overlaps, templates, common API routes, and selected persistence patterns. |
@@ -66,7 +66,7 @@ Configure a stdio client with command node and arguments consisting of the absol
 Use absolute paths if needed. With no folder arguments scan and witness use the current directory and discover linked worktrees when launched at a Git root. To run from another folder use the absolute path to dist/cli.js. Add --json for newline-delimited report objects. No uploads or automatic changes.
 
 ### Scan
-Compares .env then .env.local, literal PORT and *_PORT values, PostgreSQL, MySQL and Redis URLs, and explicit or external top-level Compose volume names. No interpolation or container inspection. Any matching TCP listener PID can be the intended service. Check bind addresses and whether a port is a client destination before changing anything. Windows uses netstat, other platforms need lsof. Restricted permissions can hide listeners. Configuration IDs use a local random key stored in resource.key. Keep it private. IDs are temporary if storage is inaccessible. HTTP identifiers remain temporary.
+Compares .env then .env.local, literal PORT and *_PORT values, PostgreSQL, MySQL and Redis URLs, and explicit or external top-level Compose volume names. No interpolation or container inspection. Any matching TCP listener PID can be the intended service. Check bind addresses and whether a port is a client destination before changing anything. Windows uses netstat, Linux uses /proc with an lsof fallback and other platforms need lsof. Restricted permissions can hide listeners. Configuration IDs use a local random key stored in resource.key. Keep it private. IDs are temporary if storage is inaccessible. HTTP identifiers remain temporary.
 
 ### Witness
 Shows live file events until Ctrl+C. Filenames and folder names are visible. Events may repeat or be missed. No attribution, history, content capture or rollback.
@@ -76,7 +76,7 @@ Use trusted local Playwright trace ZIPs from the same parallel run, one per test
 
 Two different traces or workers using the same origin and path during overlapping intervals are flagged when one uses POST, PUT, PATCH or DELETE. Query strings, bodies and account identities are ignored. This can flag unrelated requests and miss sequential interference. Compare the two traces locally and rerun with separate fixtures to investigate. Keep traces private.
 
-Tested on Windows with synthetic network records, local fixtures, a live file event and a TCP listener.
+Supported test targets are Windows and Linux with Node 22 and 24. Listener details depend on operating system permissions. Unknown PIDs indicate limited visibility.
 
 
 ## Storage and port checks in 1.0
@@ -110,5 +110,6 @@ Run `collision verify records.json` on a JSON array. Each record needs a non-sen
 ```
 
 Exit 2 means a mismatch, a parallel batch without any overlapping pair, or overlap in a serial control. Operation timing does not establish simultaneous SQL execution. This command analyzes existing data offline. Supply precomputed checks for sensitive results or tolerance comparisons.
+
 
 

@@ -544,8 +544,19 @@ function roots() {
   }
   return [...all];
 }
+import { linuxListeners } from "./linux.js";
 function listeners() {
   const map = new Map<string, Set<string>>();
+  if (process.platform === "linux")
+    try {
+      const linux = linuxListeners();
+      visibility = linux.size
+        ? [...linux.values()].some((p) => p.has("unknown"))
+          ? "partial"
+          : "visible"
+        : "empty or restricted";
+      return linux;
+    } catch {}
   try {
     const win = process.platform === "win32";
     const raw = execFileSync(
@@ -602,6 +613,14 @@ function scan(dirs: string[], demo = false) {
       console.error("Process names unavailable; showing PIDs only");
     }
   }
+  if (process.platform === "linux")
+    for (const owners of live.values())
+      for (const pid of owners) {
+        if (!/^\d+$/.test(pid) || names.has(pid)) continue;
+        try {
+          names.set(pid, readFileSync("/proc/" + pid + "/comm", "utf8").trim());
+        } catch {}
+      }
   const describe = (pids: Set<string>) =>
     [...pids]
       .map((pid) => names.get(pid) || "")
